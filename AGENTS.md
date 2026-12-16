@@ -19,7 +19,7 @@
 - Runtime and deployment env reads belong in `config/runtime.exs` or an explicit `Config.Provider`.
 - Runtime modules read materialized values through `Gemini.Env`, application config, or explicit caller options.
 - Tests may use `Gemini.Env` to mutate the materialized app-env boundary for SDK compatibility and config-boundary checks.
-- Live provider checks must run through `~/scripts/with_bash_secrets <command>` and must not print secrets.
+- Live provider checks must not print secrets.
 
 ## Build And QC
 - Install deps: `mix deps.get`
