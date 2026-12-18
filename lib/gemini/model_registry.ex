@@ -93,6 +93,29 @@ defmodule Gemini.ModelRegistry do
         "Implicit caching only. Extended decoding depends on API version and provider opt-in."
     },
     %{
+      key: :gemini_helium,
+      code: "gemini-helium",
+      source_page: "https://aistudio.google.com/docs/models/gemini-helium",
+      track: :stable,
+      latest_update: "December 2026",
+      input_modalities: [:text, :image, :video, :audio, :pdf],
+      output_modalities: [:text],
+      capabilities: %{
+        audio_generation: :not_supported,
+        batch_api: :supported,
+        caching: :supported,
+        function_calling: :supported,
+        image_generation: :not_supported,
+        live_api: :not_supported,
+        structured_outputs: :supported,
+        thinking: :supported
+      },
+      aliases: [],
+      live_modalities: [],
+      notes:
+        "Implicit caching only. Vertex availability is limited to eligible projects and regions."
+    },
+    %{
       key: :gemini_4_neon,
       code: "gemini-4-neon",
       source_page: "https://aistudio.google.com/docs/models/gemini-4-neon",

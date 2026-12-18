@@ -62,7 +62,7 @@ Add `gemini` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:gemini_ex, "~> 0.19.1"}
+    {:gemini_ex, "~> 0.19.2"}
   ]
 end
 ```
@@ -1985,3 +1985,10 @@ This project is licensed under the MIT License - see the [LICENSE](https://githu
 - Google AI team for the Gemini API
 - Elixir community for excellent tooling and libraries
 - Contributors and maintainers
+
+### Gemini Helium
+
+Select `gemini-helium` or look up the `:helium` config key on both AI Studio
+and Vertex AI. Check [model details](https://aistudio.google.com/docs/models/gemini-helium)
+and [cloud availability](https://docs.cloud.google.com/gemini/platform/models/model-versions)
+for project and region limits. Existing defaults are unchanged.

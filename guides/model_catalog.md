@@ -31,3 +31,10 @@ Neon, Carbon,
 and Argon returned quota errors for that key. The configured Vertex project
 returned `BILLING_DISABLED`. Model metadata and Vertex geography are backed
 by the published catalogs, with live invocation verified per credential.
+
+## December 18, 2026 update
+
+Both [AI Studio](https://aistudio.google.com/docs/models/gemini-helium) and
+[Vertex AI](https://docs.cloud.google.com/gemini/platform/models/model-versions)
+list `gemini-helium`. The shared config key is `:helium`. Use the base ID for
+API requests. The effort suffixes shown by agy belong to its CLI catalog.

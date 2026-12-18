@@ -63,6 +63,7 @@ defmodule Gemini.Config do
     argon_4: "gemini-4-argon",
     carbon_4: "gemini-4-carbon",
     hydrogen_4: "gemini-4-hydrogen",
+    helium: "gemini-helium",
     neon_4: "gemini-4-neon",
     nano_banana_2_1: "gemini-nano-banana-2.1",
     embedding_2: "gemini-embedding-2",
