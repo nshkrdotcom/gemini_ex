@@ -193,9 +193,11 @@ defmodule Gemini.Streaming.UnifiedManagerRateLimitTest do
     assert_receive {:stream_complete, ^stream_a}
 
     manager_state = :sys.get_state(UnifiedManager)
-    terminal_config = manager_state.streams[stream_a].config
-    refute Keyword.has_key?(terminal_config, :governed_authority)
-    refute Keyword.has_key?(terminal_config, :redaction_values)
+    # DOWN removes the whole record. Even before DOWN no credentials may remain.
+    if terminal = manager_state.streams[stream_a] do
+      refute Keyword.has_key?(terminal.config, :governed_authority)
+      refute Keyword.has_key?(terminal.config, :redaction_values)
+    end
 
     assert :ok = UnifiedManager.stop_stream(stream_b)
   end

@@ -1,7 +1,7 @@
 defmodule Gemini.MixProject do
   use Mix.Project
 
-  @version "0.19.2"
+  @version "0.20.0"
   @source_url "https://github.com/nshkrdotcom/gemini_ex"
   @homepage_url "https://hex.pm/packages/gemini_ex"
   @docs_url "https://hexdocs.pm/gemini_ex"
@@ -70,10 +70,10 @@ defmodule Gemini.MixProject do
       {:dialyxir, "~> 1.4.9", only: [:dev], runtime: false},
       {:mox, "~> 1.3.2", only: :test},
       {:excoveralls, "~> 0.18.5", only: :test},
-      {:meck, "~> 1.2.2", only: :test},
+      {:meck, "~> 1.3.0", only: :test},
       {:supertester, "~> 0.6.0", only: :test},
       {:bandit, "~> 1.16.0", only: :test},
-      {:plug, "~> 1.20.6", only: :test}
+      {:plug, "~> 1.21.0", only: :test}
     ]
   end
 

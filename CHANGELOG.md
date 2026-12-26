@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-26
+
+### Added
+
+- Start owned unary and SSE requests with `Gemini.generate_attempt/3` and `Gemini.start_stream_attempt/3`. Cancel, close or await local worker exit with `Gemini.Attempt`.
+
+### Fixed
+
+- Monitor stream producers, release capacity on exit and remove terminal streams and subscriber monitors. Subscribe atomically when collecting streams.
+- Cancel outstanding Req responses on early return and report async transport errors.
+
+### Changed
+
+- Refresh Plug, Meck and the Earmark parser lock.
+
 ## [0.19.2] - 2026-12-18
 
 - Add Gemini Helium to AI Studio and Vertex AI model selection. Refresh dependencies.
@@ -2219,6 +2234,8 @@ config :gemini_ex,
 - Minimal latency overhead
 - Concurrent request processing
 
+[0.20.0]: https://github.com/nshkrdotcom/gemini_ex/compare/v0.19.2...v0.20.0
+[0.19.2]: https://github.com/nshkrdotcom/gemini_ex/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/nshkrdotcom/gemini_ex/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/nshkrdotcom/gemini_ex/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/nshkrdotcom/gemini_ex/compare/v0.17.0...v0.18.0

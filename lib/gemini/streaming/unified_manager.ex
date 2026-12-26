@@ -57,6 +57,8 @@ defmodule Gemini.Streaming.UnifiedManager do
   @type stream_state :: %{
           stream_id: stream_id(),
           stream_pid: pid() | nil,
+          producer_ref: reference() | nil,
+          observer: pid() | nil,
           model: String.t(),
           request_body: map(),
           status: :starting | :active | :completed | :error | :stopped,
@@ -157,6 +159,15 @@ defmodule Gemini.Streaming.UnifiedManager do
     GenServer.call(
       __MODULE__,
       {:start_stream, model, request_body, opts, subscriber_pid}
+    )
+  end
+
+  @doc false
+  def start_observed(model, body, opts, observer) do
+    GenServer.call(
+      __MODULE__,
+      {:start_stream, model, body, opts, {:attempt, observer}},
+      :infinity
     )
   end
 
@@ -267,9 +278,12 @@ defmodule Gemini.Streaming.UnifiedManager do
 
   @impl true
   def handle_call({:subscribe, stream_id, subscriber_pid}, _from, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil ->
         {:reply, {:error, :stream_not_found}, state}
+
+      %{observer: pid} when is_pid(pid) ->
+        {:reply, {:error, :owned_stream}, state}
 
       stream_state ->
         # Create monitor reference for the subscriber
@@ -300,7 +314,7 @@ defmodule Gemini.Streaming.UnifiedManager do
 
   @impl true
   def handle_call({:unsubscribe, stream_id, subscriber_pid}, _from, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil ->
         {:reply, {:error, :stream_not_found}, state}
 
@@ -333,7 +347,7 @@ defmodule Gemini.Streaming.UnifiedManager do
 
   @impl true
   def handle_call({:stop_stream, stream_id}, _from, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil ->
         {:reply, {:error, :stream_not_found}, state}
 
@@ -349,7 +363,7 @@ defmodule Gemini.Streaming.UnifiedManager do
 
   @impl true
   def handle_call({:stream_status, stream_id}, _from, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil -> {:reply, {:error, :stream_not_found}, state}
       stream_state -> {:reply, {:ok, stream_state.status}, state}
     end
@@ -357,13 +371,13 @@ defmodule Gemini.Streaming.UnifiedManager do
 
   @impl true
   def handle_call(:list_streams, _from, state) do
-    stream_ids = Map.keys(state.streams)
+    stream_ids = for {id, %{status: status}} <- state.streams, status != :stopped, do: id
     {:reply, stream_ids, state}
   end
 
   @impl true
   def handle_call({:get_stream_info, stream_id}, _from, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil ->
         {:reply, {:error, :stream_not_found}, state}
 
@@ -404,43 +418,42 @@ defmodule Gemini.Streaming.UnifiedManager do
   end
 
   @impl true
-  def handle_info({:DOWN, ref, :process, pid, reason}, state) do
-    # Handle subscriber process death
-    {updated_streams, _removed_streams} =
-      Enum.reduce(state.streams, {%{}, []}, fn {stream_id, stream_state},
-                                               {acc_streams, acc_removed} ->
-        {updated_subscribers, _demonitor_refs} =
-          remove_subscriber_by_ref(stream_state.subscribers, pid, ref)
+  def handle_info({:DOWN, ref, :process, pid, _reason}, state) do
+    state =
+      Enum.reduce(state.streams, state, fn {_id, stream}, acc ->
+        cond do
+          stream.producer_ref == ref ->
+            producer_down(stream, acc)
 
-        updated_stream = %{stream_state | subscribers: updated_subscribers}
+          {pid, ref} in stream.subscribers ->
+            subscriber_down(stream, pid, ref, acc)
 
-        # If no subscribers left and not the stream process itself, stop the stream
-        if updated_subscribers == [] and stream_state.stream_pid != pid do
-          new_state = finalize_stream(stream_state, %{state | streams: acc_streams}, :stopped)
-          {new_state.streams, [stream_id | acc_removed]}
-        else
-          {Map.put(acc_streams, stream_id, updated_stream), acc_removed}
+          true ->
+            acc
         end
       end)
 
-    new_state = %{state | streams: updated_streams}
+    {:noreply, state}
+  end
 
-    if reason not in [:normal, :shutdown] and pid != self() do
-      Logger.warning("Process #{inspect(pid)} died with reason: #{inspect(reason)}")
+  def handle_info({:force_stop, id, ref}, state) do
+    case state.streams[id] do
+      %{producer_ref: ^ref, stream_pid: pid} -> Process.exit(pid, :kill)
+      _ -> :ok
     end
 
-    {:noreply, new_state}
+    {:noreply, state}
   end
 
   # Handle streaming events from the HTTP streaming process
   @impl true
   def handle_info({:stream_event, stream_id, event}, state) do
-    case Map.get(state.streams, stream_id) do
+    case visible_stream(state, stream_id) do
       nil ->
         Logger.warning("Received event for unknown stream: #{stream_id}")
         {:noreply, state}
 
-      stream_state ->
+      %{status: :active} = stream_state ->
         # Update stream state
         updated_stream = %{
           stream_state
@@ -455,6 +468,9 @@ defmodule Gemini.Streaming.UnifiedManager do
 
         new_state = put_in(state.streams[stream_id], updated_stream)
         {:noreply, new_state}
+
+      _ ->
+        {:noreply, state}
     end
   end
 
@@ -464,10 +480,9 @@ defmodule Gemini.Streaming.UnifiedManager do
       nil ->
         {:noreply, state}
 
-      stream_state ->
+      %{status: :active} = stream_state ->
         updated_stream =
           stream_state
-          |> release_stream_resources(:completed)
           |> scrub_transient_authority()
 
         # Update status and notify subscribers
@@ -479,6 +494,9 @@ defmodule Gemini.Streaming.UnifiedManager do
 
         new_state = put_in(state.streams[stream_id], updated_stream)
         {:noreply, new_state}
+
+      _ ->
+        {:noreply, state}
     end
   end
 
@@ -488,7 +506,7 @@ defmodule Gemini.Streaming.UnifiedManager do
       nil ->
         {:noreply, state}
 
-      stream_state ->
+      %{status: :active} = stream_state ->
         safe_error =
           Telemetry.redact(
             error,
@@ -497,7 +515,6 @@ defmodule Gemini.Streaming.UnifiedManager do
 
         updated_stream =
           stream_state
-          |> release_stream_resources(:error)
           |> scrub_transient_authority()
 
         # Update status and notify subscribers
@@ -509,6 +526,9 @@ defmodule Gemini.Streaming.UnifiedManager do
 
         new_state = put_in(state.streams[stream_id], updated_stream)
         {:noreply, new_state}
+
+      _ ->
+        {:noreply, state}
     end
   end
 
@@ -611,11 +631,20 @@ defmodule Gemini.Streaming.UnifiedManager do
          state
        ) do
     stream_id = generate_stream_id(state.stream_counter)
-    subscribers = initial_subscribers(subscriber_pid)
+
+    observer =
+      case subscriber_pid do
+        {:attempt, pid} -> pid
+        _ -> nil
+      end
+
+    subscribers = initial_subscribers(observer || subscriber_pid)
 
     stream_state = %{
       stream_id: stream_id,
       stream_pid: nil,
+      observer: observer,
+      producer_ref: nil,
       model: model,
       request_body: request_body,
       status: :starting,
@@ -629,11 +658,14 @@ defmodule Gemini.Streaming.UnifiedManager do
       release_fn: nil
     }
 
-    case start_stream_backend(stream_state, opts) do
+    case admit_stream(stream_state, opts) do
       {:ok, stream_pid, release_fn} ->
+        ref = Process.monitor(stream_pid)
+
         updated_stream = %{
           stream_state
           | stream_pid: stream_pid,
+            producer_ref: ref,
             status: :active,
             release_fn: release_fn
         }
@@ -664,11 +696,29 @@ defmodule Gemini.Streaming.UnifiedManager do
     end)
   end
 
+  defp admit_stream(%{observer: nil} = stream, opts), do: start_stream_backend(stream, opts)
+
+  defp admit_stream(stream, opts) do
+    with {:ok, ref} <- Gemini.Attempt.reserve(stream.observer),
+         {:ok, pid, _release} = started <- start_stream_backend(stream, opts) do
+      send(stream.observer, {:bound, ref, stream.stream_id, pid})
+      started
+    end
+  end
+
   defp start_stream_backend(stream_state, opts) do
     if Keyword.get(opts, :auto_execute_tools, false) do
       start_auto_tool_stream(stream_state)
     else
       start_stream_process(stream_state)
+    end
+  end
+
+  # Keep the permit until DOWN while preserving stop_stream/1's public removal.
+  defp visible_stream(state, id) do
+    case state.streams[id] do
+      %{status: :stopped} -> nil
+      stream -> stream
     end
   end
 
@@ -698,7 +748,7 @@ defmodule Gemini.Streaming.UnifiedManager do
            RateLimiter.execute_streaming(
              start_fn,
              stream_state.model,
-             stream_state.config
+             Keyword.put(stream_state.config, :non_blocking, true)
            ) do
       handle_stream_start_result(result, release_fn)
     end
@@ -726,7 +776,7 @@ defmodule Gemini.Streaming.UnifiedManager do
            RateLimiter.execute_streaming(
              start_fn,
              stream_state.model,
-             stream_state.config
+             Keyword.put(stream_state.config, :non_blocking, true)
            ) do
       handle_stream_start_result(result, release_fn)
     end
@@ -931,21 +981,34 @@ defmodule Gemini.Streaming.UnifiedManager do
     end
   end
 
-  defp finalize_stream(stream_state, state, status) do
-    stop_stream_process(stream_state.stream_pid)
+  defp subscriber_down(stream, pid, ref, acc) do
+    remaining = List.delete(stream.subscribers, {pid, ref})
 
-    _ = release_stream_resources(stream_state, status)
+    if remaining == [] or stream.observer == pid do
+      finalize_stream(stream, acc, :stopped)
+    else
+      put_in(acc.streams[stream.stream_id].subscribers, remaining)
+    end
+  end
 
-    # Demonitor all subscribers (ignore if already removed)
-    Enum.each(stream_state.subscribers, fn {_pid, ref} ->
-      try do
-        Process.demonitor(ref, [:flush])
-      catch
-        :error, :noproc -> :ok
-      end
-    end)
+  defp producer_down(stream, state) do
+    if stream.status == :active do
+      for {pid, _} <- stream.subscribers,
+          do: send(pid, {:stream_error, stream.stream_id, :producer_down})
+    end
 
-    %{state | streams: Map.delete(state.streams, stream_state.stream_id)}
+    status = if stream.status == :active, do: :error, else: stream.status
+    release_stream_resources(stream, status)
+    demonitor_subscribers(stream.subscribers)
+    if stream.observer, do: send(stream.observer, {:released, stream.stream_id})
+    %{state | streams: Map.delete(state.streams, stream.stream_id)}
+  end
+
+  defp finalize_stream(stream, state, status) do
+    stop_stream_process(stream.stream_pid)
+    Process.send_after(self(), {:force_stop, stream.stream_id, stream.producer_ref}, 1000)
+    demonitor_subscribers(stream.subscribers)
+    put_in(state.streams[stream.stream_id], %{stream | status: status, subscribers: []})
   end
 
   defp release_stream_resources(stream_state, status, usage \\ nil) do
@@ -986,18 +1049,6 @@ defmodule Gemini.Streaming.UnifiedManager do
   defp remove_subscriber(subscribers, target_pid) do
     Enum.reduce(subscribers, {[], []}, fn {pid, ref} = subscriber, {keep, demonitor} ->
       if pid == target_pid do
-        {keep, [ref | demonitor]}
-      else
-        {[subscriber | keep], demonitor}
-      end
-    end)
-  end
-
-  @spec remove_subscriber_by_ref([subscriber_ref()], pid(), reference()) ::
-          {[subscriber_ref()], [reference()]}
-  defp remove_subscriber_by_ref(subscribers, target_pid, target_ref) do
-    Enum.reduce(subscribers, {[], []}, fn {pid, ref} = subscriber, {keep, demonitor} ->
-      if pid == target_pid and ref == target_ref do
         {keep, [ref | demonitor]}
       else
         {[subscriber | keep], demonitor}

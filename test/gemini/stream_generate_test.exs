@@ -4,12 +4,11 @@ defmodule Gemini.StreamGenerateTest do
   setup do
     :meck.new(Gemini.APIs.Coordinator, [:non_strict])
 
-    :meck.expect(Gemini.APIs.Coordinator, :stream_generate_content, fn _contents, _opts ->
+    :meck.expect(Gemini.APIs.Coordinator, :stream_generate_content, fn _contents,
+                                                                       _opts,
+                                                                       subscriber ->
+      assert subscriber == self()
       {:ok, "stream_test"}
-    end)
-
-    :meck.expect(Gemini.APIs.Coordinator, :subscribe_stream, fn "stream_test", _pid ->
-      :ok
     end)
 
     on_exit(fn ->

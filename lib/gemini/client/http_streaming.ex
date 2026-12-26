@@ -332,6 +332,10 @@ defmodule Gemini.Client.HTTPStreaming do
       parser = Parser.new()
       stream_loop(response, parser, callback, timeout)
     end
+  after
+    if match?(%Req.Response{body: %Req.Response.Async{}}, response) do
+      Req.cancel_async_response(response)
+    end
   end
 
   defp handle_stream_response({:error, %{reason: reason}}, callback, _timeout) do
@@ -452,6 +456,11 @@ defmodule Gemini.Client.HTTPStreaming do
       {:ok, other} ->
         Logger.debug("Received other message: #{inspect(other)}")
         {:continue, parser}
+
+      {:error, reason} ->
+        error = Error.network_error("Stream transport error: #{inspect(reason)}")
+        emit_stream_error(callback, error)
+        {:stop, {:error, error}}
 
       :unknown ->
         Logger.debug("Received unknown message: #{inspect(message)}")

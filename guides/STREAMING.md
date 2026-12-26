@@ -4,6 +4,36 @@ This document provides a comprehensive overview of the SSE (Server-Sent Events) 
 
 > **Note:** For bidirectional real-time streaming (voice, video, text), see the [Live API Guide](live_api.md) which uses WebSocket connections via `Gemini.Live.Session`.
 
+## Owned HTTP requests
+
+`Gemini.generate_attempt(contents, options, controls)` and
+`Gemini.start_stream_attempt(contents, options, controls)` return `{:ok, handle}`
+before the request finishes. The calling process owns the attempt. Match
+`{:gemini_attempt, id, message}` using `handle.attempt_id`. A unary message is
+the ordinary generation result. SSE messages are `{:event, event}`, followed
+by `:complete` or `{:error, reason}`. Check the receipt for cancellation or a
+deadline. A cancelled attempt may have delivered events already.
+
+- Set `execution_timeout_ms` to bound the request, including admission. The default is `:infinity`.
+- `Gemini.Attempt.cancel(handle)` requests local interruption. Owner exit also stops work.
+- `Gemini.Attempt.await(handle, 6_000)` waits without stopping the request.
+- `Gemini.Attempt.close(handle, :consumer_closed, 6_000)` requests cancellation and waits. The first decision wins.
+- A caller timeout returns `{:error, :timeout}`. Cleanup continues under `cleanup_timeout_ms` (default 5,000). Receipts remain available for 30 seconds.
+
+Only `required_stop_evidence: [:local_worker_exit]` is supported. The stream
+manager monitors the SSE producer, releases its permit and removes the stream
+before reporting exit. A missing stream ID alone proves nothing. Treat
+`:partial` or `:timed_out` cleanup as unresolved. An owned attempt covers one
+HTTP generation call, including internal retries. Automatic tool loops are
+outside this scope.
+
+For legacy streams call `Gemini.stop_stream(stream_id)`. Unsubscribe to
+leave other subscribers running. Use `Gemini.Live.Session.close/1` only when
+you own the whole WebSocket session. For a named operation use the relevant
+provider API, such as `Gemini.APIs.Operations.cancel/2`, then check its status
+with `get/2`. A cancellation request alone cannot confirm a remote stop.
+Local worker exit says nothing about pooled sockets or billing.
+
 ## Current Architecture Overview
 
 ```mermaid
@@ -13,7 +43,7 @@ graph TD
     Demo --> |start_stream| GeminiAPI[Gemini API Module]
     
     %% Core Streaming Components
-    GeminiAPI --> |start_stream| Manager[ManagerV2 GenServer]
+    GeminiAPI --> |start_stream| Manager[UnifiedManager GenServer]
     Manager --> |stream_to_process| HTTPClient[HTTPStreaming Client]
     HTTPClient --> |Req.request| ReqLib[Req HTTP Library]
     ReqLib --> |SSE Connection| API[Gemini API Endpoint]

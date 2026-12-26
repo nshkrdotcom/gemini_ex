@@ -508,4 +508,4 @@ end
 
 - Review [Rate Limiting & Cached Contexts](rate_limiting.md#cached-context-tokens) to reduce costs with tuned models
 - Explore [Function Calling](function_calling.md) for enhanced capabilities
-- Check [Streaming Guide](../../STREAMING.md) for real-time responses
+- Check [Streaming Guide](STREAMING.md) for real-time responses

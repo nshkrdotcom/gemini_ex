@@ -434,4 +434,4 @@ IO.puts(result)
 
 - [System Instructions Guide](system_instructions.md) - Setting persistent system prompts
 - [Structured Outputs Guide](structured_outputs.md) - Getting structured JSON responses
-- [Streaming Guide](../STREAMING.md) - Real-time streaming responses
+- [Streaming Guide](STREAMING.md) - Real-time streaming responses

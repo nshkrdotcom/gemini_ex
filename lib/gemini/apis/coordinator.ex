@@ -186,6 +186,11 @@ defmodule Gemini.APIs.Coordinator do
     start_content_stream(input, opts, subscriber_pid)
   end
 
+  @doc false
+  def start_observed_stream(input, opts, observer) do
+    start_content_stream(input, opts, {:attempt, observer})
+  end
+
   defp start_content_stream(input, opts, subscriber_pid) do
     model = opts |> Keyword.get(:model, Config.default_model()) |> normalize_model_option()
 
@@ -204,6 +209,10 @@ defmodule Gemini.APIs.Coordinator do
 
   defp start_unified_stream(model, request_body, opts, nil) do
     UnifiedManager.start_stream(model, request_body, opts)
+  end
+
+  defp start_unified_stream(model, request_body, opts, {:attempt, observer}) do
+    UnifiedManager.start_observed(model, request_body, opts, observer)
   end
 
   defp start_unified_stream(model, request_body, opts, subscriber_pid) do

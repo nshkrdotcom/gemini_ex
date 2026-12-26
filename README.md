@@ -2,14 +2,14 @@
   <img src="assets/gemini_ex.svg" alt="Gemini Elixir Client Logo" width="200" height="200">
 </p>
 
+<p align="center">
+  <a href="https://github.com/nshkrdotcom/gemini_ex"><img src="https://img.shields.io/badge/GitHub-nshkrdotcom%2Fgemini__ex-24292e?logo=github" alt="GitHub"></a>
+  <a href="https://github.com/nshkrdotcom/gemini_ex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+</p>
+
 # Gemini Elixir Client
 
-[![CI](https://github.com/nshkrdotcom/gemini_ex/actions/workflows/elixir.yaml/badge.svg)](https://github.com/nshkrdotcom/gemini_ex/actions/workflows/elixir.yaml)
-[![Elixir](https://img.shields.io/badge/elixir-1.18.3-purple.svg)](https://elixir-lang.org)
-[![OTP](https://img.shields.io/badge/otp-27.3.3-blue.svg)](https://www.erlang.org)
-[![Hex.pm](https://img.shields.io/hexpm/v/gemini_ex.svg)](https://hex.pm/packages/gemini_ex)
-[![Documentation](https://img.shields.io/badge/docs-hexdocs-purple.svg)](https://hexdocs.pm/gemini_ex)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/nshkrdotcom/gemini_ex/blob/main/LICENSE)
+[Hex package](https://hex.pm/packages/gemini_ex) · [Documentation](https://hexdocs.pm/gemini_ex) · [CI](https://github.com/nshkrdotcom/gemini_ex/actions/workflows/elixir.yaml)
 
 A comprehensive Elixir client for Google's Gemini AI API with dual authentication support, advanced streaming capabilities, type safety, and built-in telemetry.
 
@@ -62,7 +62,7 @@ Add `gemini` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:gemini_ex, "~> 0.19.2"}
+    {:gemini_ex, "~> 0.20.0"}
   ]
 end
 ```
@@ -165,23 +165,31 @@ Gemini.Tools.register(weather_declaration, &WeatherTool.get_weather/1)
 IO.puts(text) # "The weather in Tokyo is sunny with a temperature of 22°C."
 ```
 
-### Advanced Streaming
+### Streaming and cancellation
+
+Use `Gemini.stream_generate/2` to collect a response or `Gemini.start_stream/3`
+to subscribe at startup. For explicit cancellation and cleanup evidence, start
+an owned request. This example stops after the first event.
 
 ```elixir
-# Start a streaming session
-{:ok, stream_id} = Gemini.stream_generate("Write a long story about AI", [
-  on_chunk: fn chunk -> IO.write(chunk) end,
-  on_complete: fn -> IO.puts("\nStream complete!") end,
-  on_error: fn error -> IO.puts("Error: #{inspect(error)}") end
-])
+{:ok, handle} = Gemini.start_stream_attempt("Describe a coral reef.", [],
+  execution_timeout_ms: 30_000)
+id = handle.attempt_id
 
-# Stream management
-Gemini.Streaming.pause_stream(stream_id)
-Gemini.Streaming.resume_stream(stream_id)
-Gemini.Streaming.stop_stream(stream_id)
+receive do
+  {:gemini_attempt, ^id, message} -> IO.inspect(message)
+after
+  5_000 -> :ok
+end
+
+{:ok, receipt} = Gemini.Attempt.close(handle, :consumer_closed, 6_000)
+IO.inspect({receipt.decision, receipt.cleanup.status})
 ```
 
-Streaming knobs: pass `timeout:` (per attempt, default `config :gemini_ex, :timeout` = 120_000), `stream_timeout:` (collect timeout, default 60_000; orphaned streams are cleaned up on timeout), `max_retries:` (default 3), `max_backoff_ms:` (default 10_000), and `connect_timeout:` (default 5_000). Manager cleanup delay can be tuned via `config :gemini_ex, :streaming, cleanup_delay_ms: ...`.
+`Gemini.generate_attempt/3` offers the same controls for unary requests.
+A clean receipt proves the local worker exited. Google may still process or
+bill the request. See the [streaming guide](guides/STREAMING.md) for message
+formats, deadlines and remote operation controls.
 
 ### Interactions Quick Start
 
@@ -1026,7 +1034,7 @@ Complete production-ready examples in `examples/use_cases/`:
 - **`search_reranking.exs`** - Semantic reranking for improved search relevance
 - **`classification.exs`** - K-NN classification with few-shot learning
 
-See [examples/EMBEDDINGS.md](examples/EMBEDDINGS.md) for comprehensive documentation.
+See [guides/EMBEDDINGS.md](guides/EMBEDDINGS.md) for comprehensive documentation.
 
 ### Critical: Normalization
 
@@ -1082,7 +1090,7 @@ mix run examples/async_batch_embedding_demo.exs
 mix run examples/async_batch_production_demo.exs
 ```
 
-See [examples/ASYNC_BATCH_EMBEDDINGS.md](examples/ASYNC_BATCH_EMBEDDINGS.md) for complete guide.
+See [guides/ASYNC_BATCH_EMBEDDINGS.md](guides/ASYNC_BATCH_EMBEDDINGS.md) for complete guide.
 
 ## Examples
 
@@ -1976,10 +1984,6 @@ If your Vertex project does not expose a compatible Live audio model, the Vertex
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](https://github.com/nshkrdotcom/gemini_ex/blob/main/LICENSE) file for details.
-
 ## Acknowledgments
 
 - Google AI team for the Gemini API
@@ -1992,3 +1996,7 @@ Select `gemini-helium` or look up the `:helium` config key on both AI Studio
 and Vertex AI. Check [model details](https://aistudio.google.com/docs/models/gemini-helium)
 and [cloud availability](https://docs.cloud.google.com/gemini/platform/models/model-versions)
 for project and region limits. Existing defaults are unchanged.
+
+## License
+
+Licensed under the [MIT License](LICENSE).

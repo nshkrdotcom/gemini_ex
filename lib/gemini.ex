@@ -370,6 +370,16 @@ defmodule Gemini do
     end
   end
 
+  @doc "Runs generate/2 in an owned worker. See `Gemini.Attempt` for delivery and cleanup."
+  def generate_attempt(contents, opts \\ [], control \\ []) do
+    Gemini.Attempt.start(:unary, contents, opts, control)
+  end
+
+  @doc "Starts an owned SSE request. See `Gemini.Attempt` for delivery and cleanup."
+  def start_stream_attempt(contents, opts \\ [], control \\ []) do
+    Gemini.Attempt.start(:stream, contents, opts, control)
+  end
+
   @doc """
   Start a managed streaming session.
 
@@ -816,9 +826,8 @@ defmodule Gemini do
   def stream_generate(contents, opts \\ []) do
     stream_timeout = Keyword.get(opts, :stream_timeout, 60_000)
 
-    case start_stream(contents, opts) do
+    case start_stream(contents, opts, self()) do
       {:ok, stream_id} ->
-        :ok = subscribe_stream(stream_id)
         collect_stream_responses(stream_id, [], stream_timeout)
 
       {:error, error} ->
